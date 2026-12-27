@@ -776,8 +776,8 @@ $('sOneJpg').onclick = () => needPlayers() && run('Making this player\'s JPG', a
   status((await saveFile(name, blob)) ? 'Done: ' + name + ' (' + dpi + ' dpi)' : 'Not saved.');
 });
 
-// JPG at 300 dpi of true size, lowered only when the picture would be too big for the browser (phones allow about 16 million pixels).
-const MAX_PX = 16e6;
+// JPG at 300 dpi of true size, lowered only when the picture would be too big for the browser (phones allow about 16 million pixels; computers get up to 64 million).
+const MAX_PX = (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 900) ? 16e6 : 64e6;
 function jpgDpi(t) { const px = (dpi) => (t.widthMm / 25.4 * dpi) * (t.heightMm / 25.4 * dpi); let dpi = 300; while (dpi > 50 && px(dpi) > MAX_PX) dpi -= 10; return dpi; }
 function setJfifDpi(buf, dpi) {
   const b = new Uint8Array(buf);
@@ -808,7 +808,7 @@ async function zipJpgs() {
     zip.file(C.playerFileBase(p, i) + '.jpg', r.blob);
     prog((i + 1) / j.players.length * 0.95); status('Picture ' + (i + 1) + ' of ' + j.players.length); await tick();
   }
-  const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' }); prog(1);
   const name = jobBaseName() + '_jpg_' + j.players.length + '-players.zip';
   status((await saveFile(name, blob)) ? 'Done: ' + name + ', ' + j.players.length + ' JPG pictures at ' + dpi + ' dpi.' : 'Not saved.');
 }
