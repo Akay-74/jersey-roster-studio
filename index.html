@@ -142,6 +142,9 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;margin:8px 0}
 .inedit button{flex:none;min-height:46px;padding:0 14px;border-radius:9px;border:0;background:var(--accent);color:#fff;font-size:17px;font-weight:700}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #sPrev .edit-btn{cursor:pointer}
+.pzoom{display:flex;gap:8px;justify-content:flex-end;margin:0 0 6px}
+.pzoom button{min-height:42px;padding:0 14px;border-radius:10px;border:2px solid var(--line);background:var(--field);font-size:15px;font-weight:700;cursor:pointer}
+.pzoom button:disabled{opacity:.45}
 .preview svg{width:100%;height:auto;max-height:62vh;display:block;touch-action:none;user-select:none;-webkit-user-select:none;background:var(--stage);border-radius:10px;border:1px solid var(--line)}
 .pnav{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;margin-top:8px}
 .pnav button{min-height:50px;min-width:84px;border-radius:10px;border:2px solid var(--line);background:var(--field);font-size:17px;font-weight:700;cursor:pointer}
@@ -189,7 +192,8 @@ body:not(.adv) .advonly{display:none}
     <p class="count" id="sCount"></p>
     <div id="sProblems"></div>
     <div class="preview">
-      <p class="small" style="margin:0 0 6px;font-size:15px">Tap the name or number to pick it. Drag it to move it. Drag an orange corner dot to make it bigger or smaller. Drag a blue side bar to give a long name more room. Every player's jersey changes the same way.</p>
+      <p class="small" style="margin:0 0 6px;font-size:15px">Tap the name or number to pick it. Drag it to move it. Zoom in if it is small. Drag an orange corner dot to make it bigger or smaller. Drag a blue side bar to give a long name more room. Every player's jersey changes the same way.</p>
+      <div class="pzoom"><button type="button" id="pZoomIn">＋ Zoom in</button><button type="button" id="pZoomOut">－ Zoom out</button></div>
       <svg id="sPrev" tabindex="0" role="group" aria-label="Jersey preview. Tap the name or number, then drag to move or drag a corner dot to resize."></svg>
       <div class="pnav"><button id="sBack" type="button" aria-label="Previous player">‹ Back</button><span id="sWho"></span><button id="sNext" type="button" aria-label="Next player">Next ›</button></div>
       <div class="two" style="margin-top:6px"><button class="big dl" id="sOnePdf" type="button">This player: PDF</button><button class="big dl" id="sOneJpg" type="button">This player: JPG</button></div>

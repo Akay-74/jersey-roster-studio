@@ -823,6 +823,13 @@ $('advClose').onclick = () => { setAdvanced(false); $('simple').scrollIntoView?.
 
 // ---------- preview: tap to select, drag to move, corner dots to resize ----------
 let sSel = null, sDrag = null;
+const pz = { k: 1, cx: 0, cy: 0 };   // preview zoom
+function prevView(t) {
+  if (pz.k <= 1) return [0, 0, t.widthMm, t.heightMm];
+  const w = t.widthMm / pz.k, h = t.heightMm / pz.k;
+  pz.cx = Math.min(t.widthMm - w / 2, Math.max(w / 2, pz.cx)); pz.cy = Math.min(t.heightMm - h / 2, Math.max(h / 2, pz.cy));
+  return [pz.cx - w / 2, pz.cy - h / 2, w, h];
+}
 const sPrevEl = $('sPrev');
 function prevPt(e) { const p = sPrevEl.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(sPrevEl.getScreenCTM().inverse()); }
 function renderPreview() {
@@ -830,8 +837,10 @@ function renderPreview() {
   if (!t) { sPrevEl.innerHTML = ''; return; }
   const p = playerOr();
   const box = sPrevEl.getBoundingClientRect();
-  const mmPerPx = box.width ? t.widthMm / box.width : t.widthMm / 340;
-  const R = 13 * mmPerPx;               // handle radius: about 26 px across on screen
+  const vb = prevView(t);
+  const mmPerPx = box.width ? vb[2] / box.width : vb[2] / 340;
+  const R = 9 * mmPerPx;                // visible dot about 18 px across; the grab area is bigger
+  const hit = 22 * mmPerPx;
   const sw = 2 * mmPerPx;
   let s = '<rect width="' + t.widthMm + '" height="' + t.heightMm + '" fill="#fff"/><image width="' + t.widthMm + '" height="' + t.heightMm + '" preserveAspectRatio="none" href="' + tplHref + '"/>';
   let top = '';
@@ -849,12 +858,17 @@ function renderPreview() {
         for (const side of [-1, 1]) top += '<rect class="hd" role="button" aria-label="' + (side < 0 ? 'Left' : 'Right') + ' side bar: name space" data-h="w" data-side="' + side + '" x="' + (el.x + side * mw / 2 - R * 0.55) + '" y="' + (el.y - R * 1.3) + '" width="' + R * 1.1 + '" height="' + R * 2.6 + '" rx="' + R * 0.5 + '" fill="#4fb3e8" stroke="#fff" stroke-width="' + sw + '"/>';
       }
       top += '<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" fill="none" stroke="#ff7a1a" stroke-width="' + sw + '" pointer-events="none"/>';
-      for (const [cx, cy, nm] of [[bx, by, 'Top left'], [bx + bw, by, 'Top right'], [bx, by + bh, 'Bottom left'], [bx + bw, by + bh, 'Bottom right']]) top += '<circle class="hd" role="button" aria-label="' + nm + ' corner dot: resize" data-h="c" cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="#ff7a1a" stroke="#fff" stroke-width="' + sw + '"/>';
-      const ew = R * 4.6, eh = R * 2.2, ex = Math.min(t.widthMm - ew, Math.max(0, bx + bw / 2 - ew / 2)), ey = by - eh - R * 1.4 < 0 ? by + bh + R * 1.4 : by - eh - R * 1.4;
+      const o = R * 0.8; // dots sit just outside the corners so they don't hide the text
+      for (const [cx, cy, nm] of [[bx - o, by - o, 'Top left'], [bx + bw + o, by - o, 'Top right'], [bx - o, by + bh + o, 'Bottom left'], [bx + bw + o, by + bh + o, 'Bottom right']]) top += '<g class="hd" role="button" aria-label="' + nm + ' corner dot: resize" data-h="c"><circle cx="' + cx + '" cy="' + cy + '" r="' + hit + '" fill="transparent"/><circle cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="#ff7a1a" stroke="#fff" stroke-width="' + sw + '"/></g>';
+      const ew = 64 * mmPerPx, eh = 30 * mmPerPx;
+      let ex = bx + bw + o + hit, ey = el.y - eh / 2;
+      if (ex + ew > vb[0] + vb[2]) ex = bx - o - hit - ew;
+      if (ex < vb[0]) { ex = Math.min(vb[0] + vb[2] - ew, Math.max(vb[0], bx + bw / 2 - ew / 2)); ey = by + bh + o + hit; }
       top += '<g class="edit-btn" role="button" aria-label="Edit text"><rect x="' + ex + '" y="' + ey + '" width="' + ew + '" height="' + eh + '" rx="' + eh / 2 + '" fill="#10223a" stroke="#fff" stroke-width="' + sw * 0.6 + '"/><text x="' + (ex + ew / 2) + '" y="' + (ey + eh * 0.68) + '" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-weight="700" font-size="' + eh * 0.5 + '" fill="#fff">✎ Edit</text></g>';
     }
   });
-  sPrevEl.setAttribute('viewBox', '0 0 ' + t.widthMm + ' ' + t.heightMm);
+  sPrevEl.setAttribute('viewBox', vb.map(v => r1(v * 10) / 10).join(' '));
+  $('pZoomOut').disabled = pz.k <= 1;
   sPrevEl.innerHTML = s + top;
 }
 let lastTap = { id: null, t: 0 };
@@ -865,7 +879,10 @@ sPrevEl.addEventListener('pointerdown', e => {
   const hd = e.target.closest('.hd');
   const g = e.target.closest('.sel-el');
   const el = job.elements.find(x => x.id === (hd ? sSel : g && g.dataset.id));
-  if (!el) { if (sSel) { sSel = null; renderPreview(); } return; }
+  if (!el) {
+    if (pz.k > 1) { sDrag = { mode: 'pan', sx: e.clientX, sy: e.clientY, cx: pz.cx, cy: pz.cy, moved: false }; sPrevEl.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+    if (sSel) { sSel = null; renderPreview(); } return;
+  }
   const now = Date.now();
   if (!hd && lastTap.id === el.id && now - lastTap.t < 400) { lastTap = { id: null, t: 0 }; e.preventDefault(); sSel = el.id; startEdit(el.id); return; }
   lastTap = { id: hd ? null : el.id, t: now };
@@ -884,6 +901,10 @@ sPrevEl.addEventListener('pointerdown', e => {
 sPrevEl.addEventListener('pointermove', e => {
   if (!sDrag) return;
   const pt = prevPt(e), el = sDrag.el, t = job.template;
+  if (sDrag.mode === 'pan') {
+    const r = sPrevEl.getBoundingClientRect(), k = (t.widthMm / pz.k) / (r.width || 1);
+    pz.cx = sDrag.cx - (e.clientX - sDrag.sx) * k; pz.cy = sDrag.cy - (e.clientY - sDrag.sy) * k; sDrag.moved = true; renderPreview(); return;
+  }
   if (sDrag.mode === 'move') {
     el.x = r1(Math.min(t.widthMm, Math.max(0, pt.x - sDrag.ox))); el.y = r1(Math.min(t.heightMm, Math.max(0, pt.y - sDrag.oy)));
   } else if (sDrag.mode === 'size') {
@@ -896,7 +917,15 @@ sPrevEl.addEventListener('pointermove', e => {
   sDrag.moved = true;
   renderPreview();
 });
-const endPrevDrag = () => { if (!sDrag) return; const moved = sDrag.moved; sDrag = null; if (moved) changed({ form: true }); else renderPreview(); };
+const endPrevDrag = () => { if (!sDrag) return; const moved = sDrag.moved && sDrag.mode !== 'pan'; const pan = sDrag.mode === 'pan' && !sDrag.moved; sDrag = null; if (moved) changed({ form: true }); else { if (pan && sSel) sSel = null; renderPreview(); } };
+function zoomPrev(f) {
+  const t = job.template; if (!t) return;
+  if (pz.k <= 1) { const el = job.elements.find(x => x.id === sSel); pz.cx = el ? el.x : t.widthMm / 2; pz.cy = el ? el.y : t.heightMm / 2; }
+  pz.k = Math.min(8, Math.max(1, pz.k * f)); if (pz.k < 1.05) pz.k = 1;
+  renderPreview();
+}
+$('pZoomIn').onclick = () => zoomPrev(1.8);
+$('pZoomOut').onclick = () => zoomPrev(1 / 1.8);
 sPrevEl.addEventListener('pointerup', endPrevDrag);
 sPrevEl.addEventListener('pointercancel', endPrevDrag);
 sPrevEl.addEventListener('dblclick', e => { const g = e.target.closest('.sel-el'); if (g) { e.preventDefault(); startEdit(g.dataset.id); } });
