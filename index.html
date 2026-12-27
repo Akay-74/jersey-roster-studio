@@ -168,6 +168,7 @@ details.addon[open]>summary::after{content:"−"}
 details.addon[open]>summary{border-bottom:1px solid var(--line)}
 details.addon .pane{padding:12px 14px 16px;overflow:visible;font-size:15px}
 details.addon #grid{padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+#p-export .progress,#p-export #status{display:none}
 .units{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
 .units span{font-weight:600}
 .units .chip{min-height:44px;padding:6px 18px;font-size:16px;font-weight:700}
@@ -296,7 +297,7 @@ details.addon #grid{padding:12px;display:grid;grid-template-columns:repeat(auto-
     <details class="addon" id="a-export"><summary>More downloads: gang sheet, SVG files, production list</summary>
 <div class="pane" id="p-export">
       <h2>Export for print</h2>
-      <p class="note">All text is converted to outlines and sized in millimetres, so files open in CorelDRAW at true size with nothing to fix.</p>
+      <p class="note">All text is converted to outlines, so files open in CorelDRAW at true size with nothing to fix.</p>
       <label class="row" style="justify-content:flex-start;gap:8px;margin-bottom:6px"><input type="checkbox" id="withTpl" checked style="flex:none;width:20px;height:20px"> <span>Include the jersey design</span></label>
       <div class="exp">
         <h3>One PDF, a page per player</h3>
