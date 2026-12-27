@@ -180,7 +180,7 @@ body:not(.adv) .advonly{display:none}
   <section class="step" aria-labelledby="h2s">
     <h2 id="h2s"><span class="num">2</span> Players</h2>
     <p>Write one player on each line: the name, a comma, then the number. Size is optional.<br><span class="ex">Aarav Sharma, 7, M</span></p>
-    <p id="sSampleNote" class="small" hidden>The list starts with example players. Tap Clear list and write your own team.</p>
+    <p id="sSampleNote" class="found" hidden>The list starts with example players. Tap Clear list and write your own team.</p>
     <textarea id="sList" rows="8" aria-label="Players, one on each line" placeholder="Aarav Sharma, 7, M&#10;Vihaan Patel, 10, L" autocapitalize="words" spellcheck="false"></textarea>
     <div class="two">
       <label class="big file">Upload Excel list<input type="file" id="sRosterIn" accept=".csv,.tsv,.txt,.xlsx,.xls,.ods"></label>
@@ -190,7 +190,7 @@ body:not(.adv) .advonly{display:none}
     <div id="sProblems"></div>
     <div class="preview">
       <p class="small" style="margin:0 0 6px;font-size:15px">Tap the name or number to pick it. Drag it to move it. Drag an orange corner dot to make it bigger or smaller. Drag a blue side bar to give a long name more room. Every player's jersey changes the same way.</p>
-      <svg id="sPrev" tabindex="0" aria-label="Jersey preview. Tap the name or number, then drag to move or drag a corner dot to resize."></svg>
+      <svg id="sPrev" tabindex="0" role="group" aria-label="Jersey preview. Tap the name or number, then drag to move or drag a corner dot to resize."></svg>
       <div class="pnav"><button id="sBack" type="button" aria-label="Previous player">‹ Back</button><span id="sWho"></span><button id="sNext" type="button" aria-label="Next player">Next ›</button></div>
       <div class="two" style="margin-top:6px"><button class="big dl" id="sOnePdf" type="button">This player: PDF</button><button class="big dl" id="sOneJpg" type="button">This player: JPG</button></div>
     </div>

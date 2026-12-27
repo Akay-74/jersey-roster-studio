@@ -840,16 +840,16 @@ function renderPreview() {
     const bb = lay.bbox || { x: el.x - 20, y: el.y - 10, w: 40, h: 20 };
     const pad = C.outlineTotal(el, scale) + 3 * mmPerPx;
     const bx = bb.x - pad, by = bb.y - pad, bw = bb.w + 2 * pad, bh = bb.h + 2 * pad;
-    s += '<g class="sel-el" data-id="' + el.id + '">' + C.elementMarkup(el, lay, scale, 'sp-' + el.id) +
+    s += '<g class="sel-el" data-id="' + el.id + '" role="button" aria-label="' + C.escXml((el.label || fieldLabel(el.field)) + ': ' + (C.fieldValue(p, el.field) || 'empty')) + (isSel ? ', picked' : '') + '">' + C.elementMarkup(el, lay, scale, 'sp-' + el.id) +
       '<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" fill="transparent"' + (isSel ? '' : ' stroke="#4fb3e8" stroke-width="' + sw * 0.6 + '" stroke-dasharray="' + sw * 3 + ' ' + sw * 2 + '"') + '/></g>';
     if (isSel) {
       if (el.field !== 'number' && el.maxWidth) {
         const mw = el.maxWidth * scale;
         top += '<rect x="' + (el.x - mw / 2) + '" y="' + by + '" width="' + mw + '" height="' + bh + '" fill="rgba(79,179,232,.08)" stroke="#4fb3e8" stroke-width="' + sw * 0.6 + '" stroke-dasharray="' + sw * 2 + ' ' + sw * 2 + '" pointer-events="none"/>';
-        for (const side of [-1, 1]) top += '<rect class="hd" data-h="w" data-side="' + side + '" x="' + (el.x + side * mw / 2 - R * 0.55) + '" y="' + (el.y - R * 1.3) + '" width="' + R * 1.1 + '" height="' + R * 2.6 + '" rx="' + R * 0.5 + '" fill="#4fb3e8" stroke="#fff" stroke-width="' + sw + '"/>';
+        for (const side of [-1, 1]) top += '<rect class="hd" role="button" aria-label="' + (side < 0 ? 'Left' : 'Right') + ' side bar: name space" data-h="w" data-side="' + side + '" x="' + (el.x + side * mw / 2 - R * 0.55) + '" y="' + (el.y - R * 1.3) + '" width="' + R * 1.1 + '" height="' + R * 2.6 + '" rx="' + R * 0.5 + '" fill="#4fb3e8" stroke="#fff" stroke-width="' + sw + '"/>';
       }
       top += '<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" fill="none" stroke="#ff7a1a" stroke-width="' + sw + '" pointer-events="none"/>';
-      for (const [cx, cy] of [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]]) top += '<circle class="hd" data-h="c" cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="#ff7a1a" stroke="#fff" stroke-width="' + sw + '"/>';
+      for (const [cx, cy, nm] of [[bx, by, 'Top left'], [bx + bw, by, 'Top right'], [bx, by + bh, 'Bottom left'], [bx + bw, by + bh, 'Bottom right']]) top += '<circle class="hd" role="button" aria-label="' + nm + ' corner dot: resize" data-h="c" cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="#ff7a1a" stroke="#fff" stroke-width="' + sw + '"/>';
       const ew = R * 4.6, eh = R * 2.2, ex = Math.min(t.widthMm - ew, Math.max(0, bx + bw / 2 - ew / 2)), ey = by - eh - R * 1.4 < 0 ? by + bh + R * 1.4 : by - eh - R * 1.4;
       top += '<g class="edit-btn" role="button" aria-label="Edit text"><rect x="' + ex + '" y="' + ey + '" width="' + ew + '" height="' + eh + '" rx="' + eh / 2 + '" fill="#10223a" stroke="#fff" stroke-width="' + sw * 0.6 + '"/><text x="' + (ex + ew / 2) + '" y="' + (ey + eh * 0.68) + '" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-weight="700" font-size="' + eh * 0.5 + '" fill="#fff">✎ Edit</text></g>';
     }
