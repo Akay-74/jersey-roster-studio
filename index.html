@@ -156,6 +156,21 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;margin:8px 0}
 .adv-intro{max-width:none;margin:0;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px}
 .adv-intro .grow{flex:1 1 200px;color:var(--muted)}
 body:not(.adv) .advonly{display:none}
+
+.addons h2 .plus{background:var(--navy)}
+:root[data-theme=dark] .addons h2 .plus{background:var(--sky)}
+.addons .opt{font-weight:500;color:var(--muted);font-size:16px}
+details.addon{border:1px solid var(--line);border-radius:12px;margin:10px 0;background:var(--panel)}
+details.addon>summary{list-style:none;cursor:pointer;padding:14px 44px 14px 14px;font-weight:700;font-size:17px;color:var(--ink);margin:0;position:relative;min-height:52px}
+details.addon>summary::-webkit-details-marker{display:none}
+details.addon>summary::after{content:"+";position:absolute;right:16px;top:50%;transform:translateY(-50%);font-size:24px;color:var(--accent)}
+details.addon[open]>summary::after{content:"−"}
+details.addon[open]>summary{border-bottom:1px solid var(--line)}
+details.addon .pane{padding:12px 14px 16px;overflow:visible;font-size:15px}
+details.addon #grid{padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.units{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 4px}
+.units span{font-weight:600}
+.units .chip{min-height:44px;padding:6px 18px;font-size:16px;font-weight:700}
 @media(max-width:420px){.two{grid-template-columns:1fr}.step{padding:14px 12px}.step h2{font-size:19px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -165,9 +180,6 @@ body:not(.adv) .advonly{display:none}
 <header>
   <h1>Jersey Roster <b>Studio</b></h1>
   <p>Put every player's name and number on your jersey design.</p>
-  <button class="btn small hbtn advonly" id="undoBtn" title="Undo (Ctrl+Z)" disabled>Undo</button>
-  <label class="btn small hbtn file advonly">Open job<input type="file" id="jobIn" accept=".json,application/json"></label>
-  <button class="btn small hbtn advonly" id="jobSave">Save job</button>
 </header>
 <main class="simple" id="simple">
   <p class="lead">Make one PDF with every player's name and number, ready to print. Just follow the 3 steps.</p>
@@ -196,8 +208,80 @@ body:not(.adv) .advonly{display:none}
       <div class="pzoom"><button type="button" id="pZoomIn">＋ Zoom in</button><button type="button" id="pZoomOut">－ Zoom out</button></div>
       <svg id="sPrev" tabindex="0" role="group" aria-label="Jersey preview. Tap the name or number, then drag to move or drag a corner dot to resize."></svg>
       <div class="pnav"><button id="sBack" type="button" aria-label="Previous player">‹ Back</button><span id="sWho"></span><button id="sNext" type="button" aria-label="Next player">Next ›</button></div>
+      <p class="small" id="sPick" style="margin:6px 0 0;font-size:15px" aria-live="polite"></p>
       <div class="two" style="margin-top:6px"><button class="big dl" id="sOnePdf" type="button">This player: PDF</button><button class="big dl" id="sOneJpg" type="button">This player: JPG</button></div>
     </div>
+  </section>
+
+  <section class="step addons" aria-labelledby="hAdd">
+    <h2 id="hAdd"><span class="num plus">+</span> Add-ons <span class="opt">(optional)</span></h2>
+    <p>Everything here is optional. Open a part to change fonts, sizes, colours and more. Changes show in the preview at once.</p>
+    <div class="units" role="group" aria-label="Measure sizes in">
+      <span>Measure sizes in</span>
+      <button type="button" class="chip" id="uMm" aria-pressed="true">mm</button>
+      <button type="button" class="chip" id="uIn" aria-pressed="false">inches</button>
+    </div>
+    <details class="addon" id="a-text"><summary>Text style: font, size, colour, outline, arch</summary>
+<div class="pane" id="p-text">
+      <h2>Print spots</h2>
+      <p class="note">Each spot prints one roster column. Tap one to edit it, or drag it on the jersey.</p>
+      <div class="chips" id="elChips"></div>
+      <div class="row"><select id="newField" aria-label="Column for the new spot"></select><button class="btn small" id="addEl">Add spot</button></div>
+      <div id="elForm"></div>
+      <h2>Fonts</h2>
+      <p class="note">Nine block, varsity and stencil fonts are built in. Add your team font (TTF, OTF or WOFF) and it is used in the outlines, so the print shop never needs it installed.</p>
+      <label class="btn file">Add a font file<input type="file" id="fontIn" accept=".ttf,.otf,.woff"></label>
+    </div>
+    </details>
+    <details class="addon" id="a-design"><summary>Jersey size, size grading and labels</summary>
+<div class="pane" id="p-design">
+      <h2>Jersey design</h2>
+      <p class="note">In CorelDRAW use File › Export › SVG for vector output (keep text as text so the placeholder spots are found). PNG or JPG works for a quick mock-up.</p>
+      <div class="row">
+        <label class="btn primary file">Load design<input type="file" id="tplIn" accept=".svg,image/svg+xml,image/png,image/jpeg"></label>
+        <button class="btn" id="tplSample">Use sample</button>
+      </div>
+      <p class="small" id="tplInfo"></p>
+      <div id="foundBox"></div>
+      <label class="f"><span data-ulabel="Page width">Page width (mm)</span><input type="number" id="tplW" min="10" step="1" inputmode="decimal"></label>
+      <label class="f"><span data-ulabel="Page height">Page height (mm)</span><input type="number" id="tplH" disabled></label>
+
+      <h2>Size grading</h2>
+      <p class="note">Scale names and numbers by jersey size, so a 3XL gets a bigger number than an S.</p>
+      <label class="row" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="gradeOn" style="flex:none;width:20px;height:20px"> <span>Scale text by size</span></label>
+      <div class="grade" id="gradeBox"></div>
+      <div class="row" style="margin-top:8px"><input type="text" id="newSize" placeholder="Add size, e.g. YM"><button class="btn small" id="addSize">Add size</button></div>
+
+      <h2>Production label</h2>
+      <label class="row" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="labelsOn" style="flex:none;width:20px;height:20px"> <span>Print row, number, name and size in the page corner</span></label>
+    </div>
+    </details>
+    <details class="addon" id="a-roster"><summary>Player table: sizes and quantity (<span id="rosterCount">0</span>)</summary>
+<div class="pane" id="p-roster">
+      <h2>Import a roster</h2>
+      <p class="note">CSV or Excel with columns like Name, Number, Size, Qty. Headers are optional.</p>
+      <div class="row">
+        <label class="btn primary file">Import CSV or Excel<input type="file" id="rosterIn" accept=".csv,.tsv,.txt,.xlsx,.xls,.ods"></label>
+        <button class="btn" id="rosterCsv">Roster CSV</button>
+      </div>
+      <details>
+        <summary>Paste rows from WhatsApp or a sheet</summary>
+        <textarea id="pasteBox" placeholder="Sharma, 7, M&#10;Patel, 10, L"></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn small" id="pasteAdd">Add to roster</button><button class="btn small" id="pasteReplace">Replace roster</button></div>
+      </details>
+      <h2>Players</h2>
+      <div class="sizes" id="sizeSum"></div>
+      <table class="roster"><thead><tr><th></th><th>Name</th><th>No.</th><th>Size</th><th>Qty</th><th></th></tr></thead><tbody id="rosterBody"></tbody></table>
+      <div class="row" style="margin-top:8px"><button class="btn small" id="addRow">Add player</button><button class="btn small" id="clearRoster">Clear all</button></div>
+    </div>
+    </details>
+    <details class="addon" id="a-all"><summary>See all players at once</summary>
+      <div id="grid"></div>
+    </details>
+    <details class="addon" id="a-job"><summary>Save or open your work, undo</summary>
+      <div class="pane"><p class="note">Save the whole job (design, players and settings) as one file, and open it again later on any computer.</p>
+      <div class="row"><button class="btn" id="undoBtn" title="Undo (Ctrl+Z)" disabled>Undo</button><button class="btn" id="jobSave">Save job file</button><label class="btn file">Open job file<input type="file" id="jobIn" accept=".json,application/json"></label></div></div>
+    </details>
   </section>
 
   <section class="step" aria-labelledby="h3s">
@@ -209,14 +293,48 @@ body:not(.adv) .advonly{display:none}
       <button class="big dl" id="sZipJpg" type="button">JPG pictures</button>
     </div>
     <p class="small" style="margin:2px 0 8px">"One PDF per player" and "JPG pictures" come as one ZIP file. Open it to see a file for each player.</p>
+    <details class="addon" id="a-export"><summary>More downloads: gang sheet, SVG files, production list</summary>
+<div class="pane" id="p-export">
+      <h2>Export for print</h2>
+      <p class="note">All text is converted to outlines and sized in millimetres, so files open in CorelDRAW at true size with nothing to fix.</p>
+      <label class="row" style="justify-content:flex-start;gap:8px;margin-bottom:6px"><input type="checkbox" id="withTpl" checked style="flex:none;width:20px;height:20px"> <span>Include the jersey design</span></label>
+      <div class="exp">
+        <h3>One PDF, a page per player</h3>
+        <p>Open it in CorelDRAW and every player comes in as a page, ready to print or send to the RIP.</p>
+        <button class="btn primary" id="expPdfAll">Export PDF</button>
+      </div>
+      <div class="exp">
+        <h3>A file per player</h3>
+        <p>A ZIP named by row, number, name and size, for example 01_No7_AARAV-SHARMA_M.pdf.</p>
+        <div class="row"><button class="btn" id="expZipPdf">PDF files</button><button class="btn" id="expZipSvg">SVG files</button></div>
+      </div>
+      <div class="exp">
+        <h3>Gang sheet</h3>
+        <p>Names and numbers only, packed in roster order onto a roll, for heat transfer, DTF or print-and-cut.</p>
+        <label class="f"><span data-ulabel="Roll width">Roll width (mm)</span><input type="number" id="gangW" min="100" step="10" inputmode="decimal"></label>
+        <label class="f"><span data-ulabel="Gap">Gap (mm)</span><input type="number" id="gangGap" min="0" step="1" inputmode="decimal"></label>
+        <label class="f"><span data-ulabel="Sheet length">Sheet length (mm)</span><input type="number" id="gangLen" min="0" step="50" inputmode="decimal" placeholder="0 = one long sheet"></label>
+        <label class="row" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="gangMirror" style="flex:none;width:20px;height:20px"> <span>Mirror for transfer paper</span></label>
+        <label class="row" style="justify-content:flex-start;gap:8px;margin-bottom:8px"><input type="checkbox" id="gangLabels" style="flex:none;width:20px;height:20px"> <span>Tiny label under each piece</span></label>
+        <p class="small" id="gangInfo"></p>
+        <div class="row"><button class="btn" id="expGangPdf">Gang PDF</button><button class="btn" id="expGangSvg">Gang SVG</button></div>
+      </div>
+      <div class="exp">
+        <h3>Production list</h3>
+        <p>Roster with file names and a size count, as a CSV for the cutting and stitching floor.</p>
+        <button class="btn" id="expList">Production CSV</button>
+      </div>
+      <div class="progress"><i id="prog"></i></div>
+      <div id="status" role="status"></div>
+    </div>
+    </details>
     <div class="progress"><i id="sProg"></i></div>
     <p id="sStatus" role="status"></p>
   </section>
 
-  <button class="adv-toggle" id="advToggle" type="button" aria-expanded="false" aria-controls="advanced">Show advanced options</button>
 </main>
-<div id="advanced" hidden>
-<div class="adv-intro"><span class="grow">Advanced options: fonts, sizes in mm, arch, outlines, size grading, gang sheets and more file types. Changes here show in the simple steps too.</span><button class="btn small" id="advClose" type="button">Back to simple steps</button></div>
+<div id="advanced" hidden aria-hidden="true">
+
 <div class="studio">
   <section class="stage" aria-label="Preview">
     <div class="bar">
@@ -237,101 +355,7 @@ body:not(.adv) .advonly{display:none}
       <svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
       <div class="hint" id="hint">Drag the name or number to place it. Arrow keys nudge 1 mm, Shift for 10 mm.</div>
     </div>
-    <div id="grid" hidden></div>
   </section>
-  <aside class="panel">
-    <div class="tabs" role="tablist">
-      <button role="tab" id="t-design" aria-selected="true" aria-controls="p-design">Design</button>
-      <button role="tab" id="t-roster" aria-selected="false" aria-controls="p-roster">Roster <span class="n" id="rosterCount">0</span></button>
-      <button role="tab" id="t-text" aria-selected="false" aria-controls="p-text">Text</button>
-      <button role="tab" id="t-export" aria-selected="false" aria-controls="p-export">Export</button>
-    </div>
-
-    <div class="pane" id="p-design" role="tabpanel">
-      <h2>Jersey design</h2>
-      <p class="note">In CorelDRAW use File › Export › SVG for vector output (keep text as text so the placeholder spots are found). PNG or JPG works for a quick mock-up.</p>
-      <div class="row">
-        <label class="btn primary file">Load design<input type="file" id="tplIn" accept=".svg,image/svg+xml,image/png,image/jpeg"></label>
-        <button class="btn" id="tplSample">Use sample</button>
-      </div>
-      <p class="small" id="tplInfo"></p>
-      <div id="foundBox"></div>
-      <label class="f"><span>Page width (mm)</span><input type="number" id="tplW" min="10" step="1" inputmode="decimal"></label>
-      <label class="f"><span>Page height (mm)</span><input type="number" id="tplH" disabled></label>
-
-      <h2>Size grading</h2>
-      <p class="note">Scale names and numbers by jersey size, so a 3XL gets a bigger number than an S.</p>
-      <label class="row" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="gradeOn" style="flex:none;width:20px;height:20px"> <span>Scale text by size</span></label>
-      <div class="grade" id="gradeBox"></div>
-      <div class="row" style="margin-top:8px"><input type="text" id="newSize" placeholder="Add size, e.g. YM"><button class="btn small" id="addSize">Add size</button></div>
-
-      <h2>Production label</h2>
-      <label class="row" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="labelsOn" style="flex:none;width:20px;height:20px"> <span>Print row, number, name and size in the page corner</span></label>
-    </div>
-
-    <div class="pane" id="p-roster" role="tabpanel" hidden>
-      <h2>Import a roster</h2>
-      <p class="note">CSV or Excel with columns like Name, Number, Size, Qty. Headers are optional.</p>
-      <div class="row">
-        <label class="btn primary file">Import CSV or Excel<input type="file" id="rosterIn" accept=".csv,.tsv,.txt,.xlsx,.xls,.ods"></label>
-        <button class="btn" id="rosterCsv">Roster CSV</button>
-      </div>
-      <details>
-        <summary>Paste rows from WhatsApp or a sheet</summary>
-        <textarea id="pasteBox" placeholder="Sharma, 7, M&#10;Patel, 10, L"></textarea>
-        <div class="row" style="margin-top:6px"><button class="btn small" id="pasteAdd">Add to roster</button><button class="btn small" id="pasteReplace">Replace roster</button></div>
-      </details>
-      <h2>Players</h2>
-      <div class="sizes" id="sizeSum"></div>
-      <table class="roster"><thead><tr><th></th><th>Name</th><th>No.</th><th>Size</th><th>Qty</th><th></th></tr></thead><tbody id="rosterBody"></tbody></table>
-      <div class="row" style="margin-top:8px"><button class="btn small" id="addRow">Add player</button><button class="btn small" id="clearRoster">Clear all</button></div>
-    </div>
-
-    <div class="pane" id="p-text" role="tabpanel" hidden>
-      <h2>Print spots</h2>
-      <p class="note">Each spot prints one roster column. Tap one to edit it, or drag it on the jersey.</p>
-      <div class="chips" id="elChips"></div>
-      <div class="row"><select id="newField" aria-label="Column for the new spot"></select><button class="btn small" id="addEl">Add spot</button></div>
-      <div id="elForm"></div>
-      <h2>Fonts</h2>
-      <p class="note">Nine block, varsity and stencil fonts are built in. Add your team font (TTF, OTF or WOFF) and it is used in the outlines, so the print shop never needs it installed.</p>
-      <label class="btn file">Add a font file<input type="file" id="fontIn" accept=".ttf,.otf,.woff"></label>
-    </div>
-
-    <div class="pane" id="p-export" role="tabpanel" hidden>
-      <h2>Export for print</h2>
-      <p class="note">All text is converted to outlines and sized in millimetres, so files open in CorelDRAW at true size with nothing to fix.</p>
-      <label class="row" style="justify-content:flex-start;gap:8px;margin-bottom:6px"><input type="checkbox" id="withTpl" checked style="flex:none;width:20px;height:20px"> <span>Include the jersey design</span></label>
-      <div class="exp">
-        <h3>One PDF, a page per player</h3>
-        <p>Open it in CorelDRAW and every player comes in as a page, ready to print or send to the RIP.</p>
-        <button class="btn primary" id="expPdfAll">Export PDF</button>
-      </div>
-      <div class="exp">
-        <h3>A file per player</h3>
-        <p>A ZIP named by row, number, name and size, for example 01_No7_AARAV-SHARMA_M.pdf.</p>
-        <div class="row"><button class="btn" id="expZipPdf">PDF files</button><button class="btn" id="expZipSvg">SVG files</button></div>
-      </div>
-      <div class="exp">
-        <h3>Gang sheet</h3>
-        <p>Names and numbers only, packed in roster order onto a roll, for heat transfer, DTF or print-and-cut.</p>
-        <label class="f"><span>Roll width (mm)</span><input type="number" id="gangW" min="100" step="10" inputmode="decimal"></label>
-        <label class="f"><span>Gap (mm)</span><input type="number" id="gangGap" min="0" step="1" inputmode="decimal"></label>
-        <label class="f"><span>Sheet length (mm)</span><input type="number" id="gangLen" min="0" step="50" inputmode="decimal" placeholder="0 = one long sheet"></label>
-        <label class="row" style="justify-content:flex-start;gap:8px"><input type="checkbox" id="gangMirror" style="flex:none;width:20px;height:20px"> <span>Mirror for transfer paper</span></label>
-        <label class="row" style="justify-content:flex-start;gap:8px;margin-bottom:8px"><input type="checkbox" id="gangLabels" style="flex:none;width:20px;height:20px"> <span>Tiny label under each piece</span></label>
-        <p class="small" id="gangInfo"></p>
-        <div class="row"><button class="btn" id="expGangPdf">Gang PDF</button><button class="btn" id="expGangSvg">Gang SVG</button></div>
-      </div>
-      <div class="exp">
-        <h3>Production list</h3>
-        <p>Roster with file names and a size count, as a CSV for the cutting and stitching floor.</p>
-        <button class="btn" id="expList">Production CSV</button>
-      </div>
-      <div class="progress"><i id="prog"></i></div>
-      <div id="status" role="status"></div>
-    </div>
-  </aside>
 </div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>

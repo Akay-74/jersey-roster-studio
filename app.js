@@ -43,6 +43,16 @@ function rgbToHex(c) {
 const r1 = n => Math.round(n * 10) / 10;
 const sel = () => job.elements.find(e => e.id === selId);
 const fieldLabel = f => ({ name: 'Name', number: 'Number', size: 'Size' }[f] || f);
+// Sizes are kept in mm. In inch mode the fields show and take inches.
+const inInch = () => job && job.units === 'in';
+const U = () => inInch() ? 25.4 : 1;
+const uName = () => inInch() ? 'in' : 'mm';
+const fmtLen = v => v == null || v === '' ? '' : (inInch() ? Math.round(v / 25.4 * 100) / 100 : r1(v));
+const LEN_KEYS = new Set(['height', 'maxWidth', 'x', 'y', 'arc']);
+function updateUnitLabels() {
+  document.querySelectorAll('[data-ulabel]').forEach(n => { n.textContent = n.dataset.ulabel + ' (' + uName() + ')'; });
+  $('uMm').setAttribute('aria-pressed', !inInch()); $('uIn').setAttribute('aria-pressed', inInch());
+}
 
 // ---------- persistence and undo ----------
 function snapshot() { return JSON.stringify(job); }
@@ -340,13 +350,13 @@ function renderGrid() {
     s += '</svg>';
     const warn = issues[i].filter(x => x.level !== 'info').length;
     return '<button class="card" data-i="' + i + '">' + s + '<div class="cap"><b>' + C.escXml(p.number || '–') + '</b>' + C.escXml(p.name || '(no name)') + '<span>' + C.escXml(p.size || '') + (warn ? ' ⚠' : '') + '</span></div></button>';
-  }).join('') || '<p class="small">Add players on the Roster tab.</p>';
+  }).join('') || '<p class="small">Add players in step 2.</p>';
 }
-$('grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (!c) return; cur = +c.dataset.i; setView('one'); renderAll(); });
+$('grid').addEventListener('click', e => { const c = e.target.closest('.card'); if (!c) return; cur = +c.dataset.i; renderAll(); $('sPrev').scrollIntoView?.({ behavior: 'smooth', block: 'center' }); });
 function setView(v) {
   view = v;
   $('viewOne').setAttribute('aria-pressed', v === 'one'); $('viewAll').setAttribute('aria-pressed', v === 'all');
-  $('canvasWrap').hidden = v !== 'one'; $('grid').hidden = v !== 'all';
+  $('canvasWrap').hidden = v !== 'one';
   renderGrid();
 }
 $('viewOne').onclick = () => setView('one');
@@ -368,8 +378,10 @@ $('nextP').onclick = () => { if (!job.players.length) return; cur = (cur + 1) % 
 function renderDesign() {
   const t = job.template;
   $('tplInfo').textContent = t ? (t.name || 'design') + ' · ' + r1(t.widthMm) + ' × ' + r1(t.heightMm) + ' mm' + (t.kind === 'raster' ? ' · picture, used as a mock-up' : ' · vector') + (t.unitsGuessed ? ' · size guessed at 96 dpi, check the width' : '') : 'No design loaded.';
-  $('tplW').value = t ? r1(t.widthMm) : '';
-  $('tplH').value = t ? r1(t.heightMm) : '';
+  $('tplW').value = t ? fmtLen(t.widthMm) : '';
+  $('tplH').value = t ? fmtLen(t.heightMm) : '';
+  $('tplW').step = inInch() ? 0.1 : 1;
+  updateUnitLabels();
   const fb = $('foundBox');
   if (job.found && job.found.length) fb.innerHTML = '<div class="found">Placeholders found and made live: ' + job.found.map(f => '“' + C.escXml(f.text) + '” → ' + fieldLabel(f.field).toLowerCase()).join(', ') + '. Their text was removed from the design.</div>';
   else fb.innerHTML = '';
@@ -380,7 +392,7 @@ function renderDesign() {
 $('tplIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await loadTemplateFile(f); } catch (err) { toast(err.message || 'That design could not be read.'); } };
 $('tplSample').onclick = () => loadSample().then(() => toast('Sample design and 14-player roster loaded.'));
 $('tplW').onchange = e => {
-  const t = job.template, w = parseFloat(e.target.value); if (!t || !(w > 0)) return;
+  const t = job.template, w = parseFloat(e.target.value) * U(); if (!t || !(w > 0)) return;
   const k = w / t.widthMm;
   t.widthMm = w; t.heightMm = t.heightMm * k;
   for (const el of job.elements) { el.x *= k; el.y *= k; el.height *= k; el.maxWidth *= k; (el.outlines || []).forEach(o => o.width *= k); }
@@ -447,7 +459,7 @@ function renderChips() {
   nf.innerHTML = Array.from(cols).map(c => '<option value="' + C.escXml(c) + '">' + C.escXml(fieldLabel(c)) + '</option>').join('');
   if (keep) nf.value = keep;
 }
-$('elChips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; selId = c.dataset.id; renderChips(); renderForm(); renderStage(); });
+$('elChips').addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; selId = c.dataset.id; sSel = selId; renderChips(); renderForm(); renderStage(); renderPreview(); });
 $('addEl').onclick = () => {
   const t = job.template || { widthMm: 600, heightMm: 700 };
   const f = $('newField').value || 'name';
@@ -478,13 +490,13 @@ function renderForm() {
   for (const [k, lab, type, extra] of FORM) {
     const id = 'f-' + k;
     let input;
-    if (type === 'num') input = '<input type="number" id="' + id + '" data-k="' + k + '" step="' + extra + '" inputmode="decimal">';
+    if (type === 'num') input = '<input type="number" id="' + id + '" data-k="' + k + '" step="' + (LEN_KEYS.has(k) && inInch() ? (k === 'arc' ? 0.5 : 0.05) : extra) + '" inputmode="decimal">';
     else if (type === 'text') input = '<input type="text" id="' + id + '" data-k="' + k + '">';
     else if (type === 'color') input = '<input type="color" id="' + id + '" data-k="' + k + '">';
     else if (type === 'font') input = '<select id="' + id + '" data-k="' + k + '">' + Object.keys(fonts).map(f => '<option value="' + C.escXml(f) + '">' + C.escXml(fontNames[f]) + '</option>').join('') + '</select>';
     else if (type === 'field') input = '<select id="' + id + '" data-k="' + k + '">' + Array.from($('newField').options).map(o => '<option value="' + C.escXml(o.value) + '">' + C.escXml(o.text) + '</option>').join('') + '</select>';
     else input = '<select id="' + id + '" data-k="' + k + '">' + extra.map(([v, t]) => '<option value="' + v + '">' + t + '</option>').join('') + '</select>';
-    h += '<label class="f"><span>' + lab + '</span>' + input + '</label>';
+    h += '<label class="f"><span>' + lab.replace('(mm)', '(' + uName() + ')') + '</span>' + input + '</label>';
   }
   h += '<label class="f"><span>Outlines</span><span><button class="btn small" id="addOl" type="button">Add outline</button></span></label><div id="olBox"></div>';
   h += '<label class="f"><span>Corners</span><select id="f-join" data-k="join"><option value="miter">Sharp</option><option value="round">Round</option></select></label>';
@@ -497,7 +509,7 @@ function renderForm() {
   for (const inp of box.querySelectorAll('[data-k]')) {
     const k = inp.dataset.k; const v = el[k];
     if (inp.type === 'checkbox') inp.checked = v !== false;
-    else inp.value = v == null ? '' : (typeof v === 'number' ? r1(v) : v);
+    else inp.value = v == null ? '' : (typeof v === 'number' ? (LEN_KEYS.has(k) ? fmtLen(v) : r1(v)) : v);
   }
   if (!fonts[el.font]) $('f-font').value = Object.keys(fonts)[0];
   $('f-minSqueeze').value = String(el.minSqueeze || 0.6);
@@ -508,21 +520,21 @@ function renderForm() {
   $('delEl').onclick = () => { job.elements = job.elements.filter(x => x.id !== el.id); selId = job.elements[0] && job.elements[0].id; changed({ form: true }); toast('Spot deleted. Undo brings it back.'); };
 }
 function inchHint() { const el = sel(); if (el && $('inchHint')) $('inchHint').textContent = 'Letter height ' + r1(el.height) + ' mm = ' + (el.height / 25.4).toFixed(2) + ' in. Max width ' + r1(el.maxWidth) + ' mm = ' + (el.maxWidth / 25.4).toFixed(2) + ' in.'; }
-function syncXY() { const el = sel(); if (!el || !$('f-x')) return; $('f-x').value = r1(el.x); $('f-y').value = r1(el.y); }
+function syncXY() { const el = sel(); if (!el || !$('f-x')) return; $('f-x').value = fmtLen(el.x); $('f-y').value = fmtLen(el.y); }
 function renderOutlines() {
   const el = sel(); const box = $('olBox'); if (!box) return;
-  box.innerHTML = (el.outlines || []).map((o, i) => '<div class="ol"><input type="color" data-ol="' + i + '" data-ok="color" aria-label="Outline ' + (i + 1) + ' colour"><input type="number" step="0.5" min="0" data-ol="' + i + '" data-ok="width" inputmode="decimal" aria-label="Outline ' + (i + 1) + ' thickness in mm"><button class="del" data-oldel="' + i + '" aria-label="Remove outline ' + (i + 1) + '">×</button></div>').join('') || '<p class="small">No outline.</p>';
-  box.querySelectorAll('[data-ol]').forEach(inp => { const o = el.outlines[+inp.dataset.ol]; inp.value = inp.dataset.ok === 'color' ? o.color : o.width; });
+  box.innerHTML = (el.outlines || []).map((o, i) => '<div class="ol"><input type="color" data-ol="' + i + '" data-ok="color" aria-label="Outline ' + (i + 1) + ' colour"><input type="number" step="' + (inInch() ? 0.02 : 0.5) + '" min="0" data-ol="' + i + '" data-ok="width" inputmode="decimal" aria-label="Outline ' + (i + 1) + ' thickness in ' + (inInch() ? 'inches' : 'mm') + '"><button class="del" data-oldel="' + i + '" aria-label="Remove outline ' + (i + 1) + '">×</button></div>').join('') || '<p class="small">No outline.</p>';
+  box.querySelectorAll('[data-ol]').forEach(inp => { const o = el.outlines[+inp.dataset.ol]; inp.value = inp.dataset.ok === 'color' ? o.color : fmtLen(o.width); });
 }
 $('elForm').addEventListener('input', e => {
   const el = sel(); if (!el) return; const t = e.target;
   if (t.dataset.ol !== undefined) {
-    const o = el.outlines[+t.dataset.ol]; o[t.dataset.ok] = t.dataset.ok === 'width' ? Math.max(0, parseFloat(t.value) || 0) : t.value;
+    const o = el.outlines[+t.dataset.ol]; o[t.dataset.ok] = t.dataset.ok === 'width' ? Math.max(0, parseFloat(t.value) || 0) * U() : t.value;
     changed({ stage: true }); return;
   }
   const k = t.dataset.k; if (!k) return;
   if (t.type === 'checkbox') el[k] = t.checked;
-  else if (t.type === 'number') { const v = parseFloat(t.value); if (isNaN(v)) return; el[k] = v; }
+  else if (t.type === 'number') { const v = parseFloat(t.value); if (isNaN(v)) return; el[k] = LEN_KEYS.has(k) ? v * U() : v; }
   else if (k === 'minSqueeze') el[k] = parseFloat(t.value);
   else el[k] = t.value;
   inchHint();
@@ -626,7 +638,7 @@ function updateGangInfo() {
     const sheets = C.gangLayout(job, fonts, gangOpts());
     const pcs = sheets.reduce((a, s) => a + s.items.length, 0);
     const len = sheets.reduce((a, s) => a + s.height, 0);
-    $('gangInfo').textContent = pcs + ' pieces on ' + sheets.length + ' sheet' + (sheets.length > 1 ? 's' : '') + ', ' + r1(len / 1000) + ' m of roll in total.';
+    $('gangInfo').textContent = pcs + ' pieces on ' + sheets.length + ' sheet' + (sheets.length > 1 ? 's' : '') + ', ' + r1(len / 1000) + ' m (' + r1(len / 304.8) + ' ft) of roll in total.';
   } catch (e) { $('gangInfo').textContent = e.message; }
 }
 async function gang(kind) {
@@ -653,7 +665,7 @@ async function gang(kind) {
 $('expGangPdf').onclick = () => needPlayers() && run('Packing gang sheet', () => gang('pdf'));
 $('expGangSvg').onclick = () => needPlayers() && run('Packing gang sheet', () => gang('svg'));
 for (const [id, k, num] of [['gangW', 'width', 1], ['gangGap', 'gap', 1], ['gangLen', 'length', 1], ['gangMirror', 'mirror', 0], ['gangLabels', 'labels', 0]]) {
-  $(id).addEventListener('change', e => { job.gang[k] = num ? Math.max(0, parseFloat(e.target.value) || 0) : e.target.checked; changed({ noRender: true }); updateGangInfo(); });
+  $(id).addEventListener('change', e => { job.gang[k] = num ? Math.max(0, parseFloat(e.target.value) || 0) * U() : e.target.checked; changed({ noRender: true }); updateGangInfo(); });
 }
 function productionCsv() {
   const issues = C.checkRoster(job, fonts);
@@ -667,7 +679,9 @@ function productionCsv() {
 }
 $('expList').onclick = () => needPlayers() && run('Writing list', async () => { const ok = await saveFile(jobBaseName() + '_production-list.csv', new Blob([productionCsv()], { type: 'text/csv' })); status(ok ? 'Done: production list.' : 'Not saved.'); prog(1); });
 function renderExport() {
-  $('gangW').value = job.gang.width; $('gangGap').value = job.gang.gap; $('gangLen').value = job.gang.length || '';
+  $('gangW').value = fmtLen(job.gang.width); $('gangGap').value = fmtLen(job.gang.gap); $('gangLen').value = job.gang.length ? fmtLen(job.gang.length) : '';
+  $('gangW').step = inInch() ? 0.5 : 10; $('gangGap').step = inInch() ? 0.05 : 1; $('gangLen').step = inInch() ? 1 : 50;
+  updateUnitLabels();
   $('gangMirror').checked = !!job.gang.mirror; $('gangLabels').checked = !!job.gang.labels;
   updateGangInfo();
 }
@@ -687,12 +701,13 @@ $('undoBtn').onclick = doUndo;
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); doUndo(); } });
 
 // ---------- tabs ----------
-const TABS = ['design', 'roster', 'text', 'export'];
-function setTab(t) {
-  for (const x of TABS) { $('t-' + x).setAttribute('aria-selected', x === t); $('p-' + x).hidden = x !== t; }
-  if (t === 'export') renderExport();
-}
-TABS.forEach(t => $('t-' + t).onclick = () => setTab(t));
+// ---------- add-on panels ----------
+$('a-export').addEventListener('toggle', e => { if (e.target.open) renderExport(); });
+$('a-all').addEventListener('toggle', e => setView(e.target.open ? 'all' : 'one'));
+$('a-text').addEventListener('toggle', e => { if (e.target.open) { if (sSel) selId = sSel; renderChips(); renderForm(); } });
+function setUnits(u) { job.units = u; changed({ form: true, noUndo: true }); renderExport(); }
+$('uMm').onclick = () => setUnits('mm');
+$('uIn').onclick = () => setUnits('in');
 
 
 // ---------- simple 3-step view ----------
@@ -812,13 +827,6 @@ async function zipJpgs() {
   const name = jobBaseName() + '_jpg_' + j.players.length + '-players.zip';
   status((await saveFile(name, blob)) ? 'Done: ' + name + ', ' + j.players.length + ' JPG pictures at ' + dpi + ' dpi.' : 'Not saved.');
 }
-function setAdvanced(on) {
-  $('advanced').hidden = !on; document.body.classList.toggle('adv', on);
-  $('advToggle').setAttribute('aria-expanded', on); $('advToggle').textContent = on ? 'Hide advanced options' : 'Show advanced options';
-  if (on) { renderAll({ form: true }); $('advanced').scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }
-}
-$('advToggle').onclick = () => setAdvanced($('advanced').hidden);
-$('advClose').onclick = () => { setAdvanced(false); $('simple').scrollIntoView?.({ block: 'start' }); };
 
 
 // ---------- preview: tap to select, drag to move, corner dots to resize ----------
@@ -886,7 +894,7 @@ sPrevEl.addEventListener('pointerdown', e => {
   const now = Date.now();
   if (!hd && lastTap.id === el.id && now - lastTap.t < 400) { lastTap = { id: null, t: 0 }; e.preventDefault(); sSel = el.id; startEdit(el.id); return; }
   lastTap = { id: hd ? null : el.id, t: now };
-  if (sSel !== el.id) { sSel = el.id; selId = el.id; }
+  if (sSel !== el.id) { sSel = el.id; selId = el.id; renderChips(); renderForm(); }
   const scale = C.gradeFor(job, playerOr());
   if (hd && hd.dataset.h === 'c') {
     sDrag = { mode: 'size', el, d0: Math.max(1, Math.hypot(pt.x - el.x, pt.y - el.y)), h0: el.height, w0: el.maxWidth, o0: (el.outlines || []).map(o => o.width) };
@@ -917,7 +925,7 @@ sPrevEl.addEventListener('pointermove', e => {
   sDrag.moved = true;
   renderPreview();
 });
-const endPrevDrag = () => { if (!sDrag) return; const moved = sDrag.moved && sDrag.mode !== 'pan'; const pan = sDrag.mode === 'pan' && !sDrag.moved; sDrag = null; if (moved) changed({ form: true }); else { if (pan && sSel) sSel = null; renderPreview(); } };
+const endPrevDrag = () => { if (!sDrag) return; const moved = sDrag.moved && sDrag.mode !== 'pan'; const pan = sDrag.mode === 'pan' && !sDrag.moved; sDrag = null; if (moved) changed({ form: true }); else { if (pan && sSel) sSel = null; scheduleSimple(); } };
 function zoomPrev(f) {
   const t = job.template; if (!t) return;
   if (pz.k <= 1) { const el = job.elements.find(x => x.id === sSel); pz.cx = el ? el.x : t.widthMm / 2; pz.cy = el ? el.y : t.heightMm / 2; }
@@ -1023,6 +1031,8 @@ function renderSimple() {
   const p = job.players[cur];
   $('sWho').textContent = n ? 'Player ' + (cur + 1) + ' of ' + n + (p ? ': ' + [p.name, p.number ? '#' + p.number : ''].filter(Boolean).join(' ') : '') : 'Example';
   $('sBack').disabled = $('sNext').disabled = n < 2;
+  const pe = job.elements.find(x => x.id === sSel);
+  $('sPick').textContent = pe ? 'Picked: ' + (pe.label || fieldLabel(pe.field)) + ', letters ' + fmtLen(pe.height) + ' ' + uName() + ' tall' + (pe.field !== 'number' ? ', room ' + fmtLen(pe.maxWidth) + ' ' + uName() + ' wide' : '') + '. More settings in Add-ons, Text style.' : '';
   document.querySelectorAll('.dl').forEach(b => b.disabled = busy || !t || !n);
 }
 
@@ -1052,6 +1062,7 @@ function normalise(j) {
     gang: Object.assign({ width: 560, gap: 8, length: 1000, mirror: false, labels: true }, j.gang),
     found: j.found || [],
     fonts: j.fonts || {},
+    units: j.units === 'in' ? 'in' : 'mm',
   };
 }
 
