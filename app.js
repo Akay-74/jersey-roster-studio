@@ -215,6 +215,7 @@ function defaultElements() {
 async function loadSample() {
   const [svg, csv] = await Promise.all([fetch('samples/sample-jersey.svg').then(r => r.text()), fetch('samples/sample-roster.csv').then(r => r.text())]);
   job.players = C.parseRosterText(csv).players;
+  sampleKey = rosterKey(job.players);
   job.elements = [];
   applySvgTemplate(svg, 'sample-jersey.svg', false);
   // House style for the sample: orange and navy outlines on the numbers, a slight arch on the name.
@@ -359,9 +360,9 @@ function renderPicker() {
   s.value = String(cur);
   $('rosterCount').textContent = job.players.length;
 }
-$('playerSel').onchange = e => { cur = +e.target.value; renderStage(); renderRosterHighlight(); };
-$('prevP').onclick = () => { if (!job.players.length) return; cur = (cur - 1 + job.players.length) % job.players.length; renderPicker(); renderStage(); renderRosterHighlight(); };
-$('nextP').onclick = () => { if (!job.players.length) return; cur = (cur + 1) % job.players.length; renderPicker(); renderStage(); renderRosterHighlight(); };
+$('playerSel').onchange = e => { cur = +e.target.value; renderStage(); renderRosterHighlight(); scheduleSimple(); };
+$('prevP').onclick = () => { if (!job.players.length) return; cur = (cur - 1 + job.players.length) % job.players.length; renderPicker(); renderStage(); renderRosterHighlight(); scheduleSimple(); };
+$('nextP').onclick = () => { if (!job.players.length) return; cur = (cur + 1) % job.players.length; renderPicker(); renderStage(); renderRosterHighlight(); scheduleSimple(); };
 
 // ---------- design tab ----------
 function renderDesign() {
@@ -530,8 +531,8 @@ $('elForm').addEventListener('input', e => {
 $('elForm').addEventListener('click', e => { const b = e.target.closest('[data-oldel]'); if (!b) return; sel().outlines.splice(+b.dataset.oldel, 1); changed({ form: true }); });
 
 // ---------- export ----------
-const prog = v => { $('prog').style.width = Math.round(v * 100) + '%'; };
-const status = s => { $('status').textContent = s; };
+const prog = v => { const w = Math.round(v * 100) + '%'; $('prog').style.width = w; $('sProg').style.width = w; };
+const status = s => { $('status').textContent = s; $('sStatus').textContent = s; };
 let dlNs;
 async function downloadsNs() {
   if (dlNs !== undefined) return dlNs;
@@ -581,13 +582,13 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 let busy = false;
 async function run(label, fn) {
   if (busy) return; busy = true; prog(0); status(label + '…');
-  document.querySelectorAll('#p-export .btn').forEach(b => b.disabled = true);
+  document.querySelectorAll('#p-export .btn, .dl').forEach(b => b.disabled = true);
   try { await fn(); } catch (e) { console.error(e); status('Export failed: ' + (e.message || e)); toast('Export failed: ' + (e.message || e), 6000); }
-  finally { busy = false; document.querySelectorAll('#p-export .btn').forEach(b => b.disabled = false); }
+  finally { busy = false; document.querySelectorAll('#p-export .btn, .dl').forEach(b => b.disabled = false); renderSimple(); }
 }
-function needPlayers() { if (!job.template) { toast('Load a design first.'); return false; } if (!job.players.length) { toast('Add players on the Roster tab first.'); return false; } return true; }
+function needPlayers() { flushList(); if (!job.template) { toast('Load a design first.'); return false; } if (!job.players.length) { toast('Add at least one player first (step 2).'); return false; } return true; }
 
-$('expPdfAll').onclick = () => needPlayers() && run('Building PDF', async () => {
+function exportAllPdf() { return needPlayers() && run('Building PDF', async () => {
   const j = exportJob(), W = j.template.widthMm, H = j.template.heightMm;
   const pdf = newPdf(W, H);
   for (let i = 0; i < j.players.length; i++) {
@@ -598,7 +599,8 @@ $('expPdfAll').onclick = () => needPlayers() && run('Building PDF', async () => 
   status('Saving ' + name);
   const ok = await saveFile(name, pdf.output('blob'));
   status(ok ? 'Done: ' + name + ', ' + j.players.length + ' pages at ' + r1(W) + ' × ' + r1(H) + ' mm.' : 'Not saved.');
-});
+}); }
+$('expPdfAll').onclick = exportAllPdf;
 async function zipPlayers(kind) {
   const j = exportJob(), W = j.template.widthMm, H = j.template.heightMm;
   const zip = new JSZip();
@@ -692,17 +694,321 @@ function setTab(t) {
 }
 TABS.forEach(t => $('t-' + t).onclick = () => setTab(t));
 
+
+// ---------- simple 3-step view ----------
+let sampleKey = '';
+const rosterKey = list => JSON.stringify((list || []).map(p => [p.name || '', p.number || '', p.size || '']));
+// "Aarav Sharma 7" or "7 Aarav Sharma" (no comma) becomes "Aarav Sharma, 7".
+function tidyLine(line) {
+  if (/[,;\t]/.test(line)) return line;
+  let m = /^\s*(.*\S)\s+#?(\d{1,3})(?:\s+(\S{1,4}))?\s*$/.exec(line);
+  if (m && /\D/.test(m[1])) return m[1] + ',' + m[2] + (m[3] ? ',' + m[3] : '');
+  m = /^\s*#?(\d{1,3})\s+(.*\S)\s*$/.exec(line);
+  if (m) return m[2] + ',' + m[1];
+  return line;
+}
+function listToPlayers(text) {
+  // Typed by hand, one player per line. Each part is a number (1 to 3 digits), a size (S, M, XL, 2XL, YM…) or part of the name.
+  const SIZE = /^(\d?x{0,3}[sml]|x{1,4}l|\dxl|y[sml]|youth ?[sml]?)$/i;
+  const out = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const parts = tidyLine(raw).split(/[,;\t]/).map(x => x.trim()).filter(Boolean);
+    if (!parts.length) continue;
+    const p = { name: '', number: '', size: '', qty: 1, extra: {} };
+    const name = [];
+    for (const part of parts) {
+      const n = /^#?(\d{1,3})$/.exec(part);
+      if (n && !p.number) p.number = n[1];
+      else if (SIZE.test(part) && !p.size && name.length) p.size = part.toUpperCase();
+      else name.push(part);
+    }
+    p.name = name.join(' ');
+    if (!p.number && parts.every(x => /^(player|name|player name|number|no\.?|jersey( no\.?| number)?|size|qty|quantity)$/i.test(x))) continue; // a header line such as "Name, Number"
+    out.push(p);
+  }
+  return out;
+}
+function playersToList(list) {
+  return list.map(p => [p.name, p.number, p.size].filter((v, i) => v || i < 2).join(', ').replace(/(, )+$/, '')).join('\n');
+}
+let listT = null;
+function flushList() {
+  if (listT === null) return;
+  clearTimeout(listT); listT = null;
+  {
+    const old = job.players;
+    const next = listToPlayers($('sList').value).map(p => {
+      const was = old.find(o => o.name === p.name && String(o.number) === String(p.number));
+      return was ? Object.assign(p, { qty: was.qty || 1, extra: was.extra || {} }) : p;
+    });
+    if (rosterKey(next) === rosterKey(old)) return;
+    job.players = next;
+    if (cur >= next.length) cur = Math.max(0, next.length - 1);
+    changed();
+  }
+}
+$('sList').addEventListener('input', () => { clearTimeout(listT); listT = setTimeout(() => { listT = 0; flushList(); }, 350); });
+$('sList').addEventListener('blur', flushList);
+$('sClear').onclick = () => {
+  if (!job.players.length) return;
+  job.players = []; cur = 0; $('sList').value = ''; changed();
+  $('sList').focus();
+  toast('List cleared. Write your players, one on each line.');
+};
+$('sTplIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await loadTemplateFile(f); } catch (err) { toast(err.message || 'That design could not be read.'); } };
+$('sSample').onclick = () => { const keep = job.players.length && rosterKey(job.players) !== sampleKey ? job.players : null; loadSample().then(() => { if (keep) { job.players = keep; changed({ noUndo: true }); } toast('Sample jersey loaded.'); }); };
+$('sRosterIn').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { await importRosterFile(f); } catch (err) { toast('That file could not be read. Try saving it as CSV or Excel again.'); } };
+$('sBack').onclick = () => $('prevP').onclick();
+$('sNext').onclick = () => $('nextP').onclick();
+$('sPdf').onclick = () => { exportAllPdf(); };
+$('sZipPdf').onclick = () => needPlayers() && run('Making a PDF for each player', () => zipPlayers('pdf'));
+$('sZipJpg').onclick = () => needPlayers() && run('Making JPG pictures', zipJpgs);
+$('sOnePdf').onclick = () => needPlayers() && run('Making this player\'s PDF', async () => {
+  const j = exportJob(), W = j.template.widthMm, H = j.template.heightMm, p = j.players[cur];
+  const pdf = newPdf(W, H); await addSvgPage(pdf, svgFor(j, p, cur), W, H, true); prog(1);
+  const name = C.playerFileBase(p, cur) + '.pdf';
+  status((await saveFile(name, pdf.output('blob'))) ? 'Done: ' + name : 'Not saved.');
+});
+$('sOneJpg').onclick = () => needPlayers() && run('Making this player\'s JPG', async () => {
+  const j = exportJob(), p = j.players[cur];
+  const { blob, dpi } = await jpgFor(j, p, cur); prog(1);
+  const name = C.playerFileBase(p, cur) + '.jpg';
+  status((await saveFile(name, blob)) ? 'Done: ' + name + ' (' + dpi + ' dpi)' : 'Not saved.');
+});
+
+// JPG at 300 dpi of true size, lowered only when the picture would be too big for the browser (phones allow about 16 million pixels).
+const MAX_PX = 16e6;
+function jpgDpi(t) { const px = (dpi) => (t.widthMm / 25.4 * dpi) * (t.heightMm / 25.4 * dpi); let dpi = 300; while (dpi > 50 && px(dpi) > MAX_PX) dpi -= 10; return dpi; }
+function setJfifDpi(buf, dpi) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF && b[3] === 0xE0 && b[6] === 0x4A && b[7] === 0x46 && b[8] === 0x49 && b[9] === 0x46) {
+    b[13] = 1; b[14] = dpi >> 8; b[15] = dpi & 255; b[16] = dpi >> 8; b[17] = dpi & 255;
+  }
+  return b;
+}
+async function jpgFor(j, p, i) {
+  const t = j.template, dpi = jpgDpi(t);
+  const w = Math.round(t.widthMm / 25.4 * dpi), h = Math.round(t.heightMm / 25.4 * dpi);
+  const svg = svgFor(j, p, i).replace(/ width="[\d.]+mm" height="[\d.]+mm"/, ' width="' + w + '" height="' + h + '"');
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image(); img.decoding = 'sync';
+    await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('The picture could not be drawn')); img.src = url; });
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('The picture is too big for this browser')), 'image/jpeg', 0.92));
+    cv.width = cv.height = 1;
+    return { blob: new Blob([setJfifDpi(await blob.arrayBuffer(), dpi)], { type: 'image/jpeg' }), dpi };
+  } finally { URL.revokeObjectURL(url); }
+}
+async function zipJpgs() {
+  const j = exportJob(), zip = new JSZip(); let dpi = 300;
+  for (let i = 0; i < j.players.length; i++) {
+    const p = j.players[i], r = await jpgFor(j, p, i); dpi = r.dpi;
+    zip.file(C.playerFileBase(p, i) + '.jpg', r.blob);
+    prog((i + 1) / j.players.length * 0.95); status('Picture ' + (i + 1) + ' of ' + j.players.length); await tick();
+  }
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+  const name = jobBaseName() + '_jpg_' + j.players.length + '-players.zip';
+  status((await saveFile(name, blob)) ? 'Done: ' + name + ', ' + j.players.length + ' JPG pictures at ' + dpi + ' dpi.' : 'Not saved.');
+}
+function setAdvanced(on) {
+  $('advanced').hidden = !on; document.body.classList.toggle('adv', on);
+  $('advToggle').setAttribute('aria-expanded', on); $('advToggle').textContent = on ? 'Hide advanced options' : 'Show advanced options';
+  if (on) { renderAll({ form: true }); $('advanced').scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }
+}
+$('advToggle').onclick = () => setAdvanced($('advanced').hidden);
+$('advClose').onclick = () => { setAdvanced(false); $('simple').scrollIntoView?.({ block: 'start' }); };
+
+
+// ---------- preview: tap to select, drag to move, corner dots to resize ----------
+let sSel = null, sDrag = null;
+const sPrevEl = $('sPrev');
+function prevPt(e) { const p = sPrevEl.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(sPrevEl.getScreenCTM().inverse()); }
+function renderPreview() {
+  const t = job.template;
+  if (!t) { sPrevEl.innerHTML = ''; return; }
+  const p = playerOr();
+  const box = sPrevEl.getBoundingClientRect();
+  const mmPerPx = box.width ? t.widthMm / box.width : t.widthMm / 340;
+  const R = 13 * mmPerPx;               // handle radius: about 26 px across on screen
+  const sw = 2 * mmPerPx;
+  let s = '<rect width="' + t.widthMm + '" height="' + t.heightMm + '" fill="#fff"/><image width="' + t.widthMm + '" height="' + t.heightMm + '" preserveAspectRatio="none" href="' + tplHref + '"/>';
+  let top = '';
+  layFor(p).forEach(({ el, lay, scale }) => {
+    const isSel = el.id === sSel;
+    const bb = lay.bbox || { x: el.x - 20, y: el.y - 10, w: 40, h: 20 };
+    const pad = C.outlineTotal(el, scale) + 3 * mmPerPx;
+    const bx = bb.x - pad, by = bb.y - pad, bw = bb.w + 2 * pad, bh = bb.h + 2 * pad;
+    s += '<g class="sel-el" data-id="' + el.id + '">' + C.elementMarkup(el, lay, scale, 'sp-' + el.id) +
+      '<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" fill="transparent"' + (isSel ? '' : ' stroke="#4fb3e8" stroke-width="' + sw * 0.6 + '" stroke-dasharray="' + sw * 3 + ' ' + sw * 2 + '"') + '/></g>';
+    if (isSel) {
+      if (el.field !== 'number' && el.maxWidth) {
+        const mw = el.maxWidth * scale;
+        top += '<rect x="' + (el.x - mw / 2) + '" y="' + by + '" width="' + mw + '" height="' + bh + '" fill="rgba(79,179,232,.08)" stroke="#4fb3e8" stroke-width="' + sw * 0.6 + '" stroke-dasharray="' + sw * 2 + ' ' + sw * 2 + '" pointer-events="none"/>';
+        for (const side of [-1, 1]) top += '<rect class="hd" data-h="w" data-side="' + side + '" x="' + (el.x + side * mw / 2 - R * 0.55) + '" y="' + (el.y - R * 1.3) + '" width="' + R * 1.1 + '" height="' + R * 2.6 + '" rx="' + R * 0.5 + '" fill="#4fb3e8" stroke="#fff" stroke-width="' + sw + '"/>';
+      }
+      top += '<rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" fill="none" stroke="#ff7a1a" stroke-width="' + sw + '" pointer-events="none"/>';
+      for (const [cx, cy] of [[bx, by], [bx + bw, by], [bx, by + bh], [bx + bw, by + bh]]) top += '<circle class="hd" data-h="c" cx="' + cx + '" cy="' + cy + '" r="' + R + '" fill="#ff7a1a" stroke="#fff" stroke-width="' + sw + '"/>';
+      const ew = R * 4.6, eh = R * 2.2, ex = Math.min(t.widthMm - ew, Math.max(0, bx + bw / 2 - ew / 2)), ey = by - eh - R * 1.4 < 0 ? by + bh + R * 1.4 : by - eh - R * 1.4;
+      top += '<g class="edit-btn" role="button" aria-label="Edit text"><rect x="' + ex + '" y="' + ey + '" width="' + ew + '" height="' + eh + '" rx="' + eh / 2 + '" fill="#10223a" stroke="#fff" stroke-width="' + sw * 0.6 + '"/><text x="' + (ex + ew / 2) + '" y="' + (ey + eh * 0.68) + '" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-weight="700" font-size="' + eh * 0.5 + '" fill="#fff">✎ Edit</text></g>';
+    }
+  });
+  sPrevEl.setAttribute('viewBox', '0 0 ' + t.widthMm + ' ' + t.heightMm);
+  sPrevEl.innerHTML = s + top;
+}
+let lastTap = { id: null, t: 0 };
+sPrevEl.addEventListener('pointerdown', e => {
+  if (!job.template) return;
+  if (e.target.closest('.edit-btn')) { e.preventDefault(); startEdit(sSel); return; }
+  const pt = prevPt(e);
+  const hd = e.target.closest('.hd');
+  const g = e.target.closest('.sel-el');
+  const el = job.elements.find(x => x.id === (hd ? sSel : g && g.dataset.id));
+  if (!el) { if (sSel) { sSel = null; renderPreview(); } return; }
+  const now = Date.now();
+  if (!hd && lastTap.id === el.id && now - lastTap.t < 400) { lastTap = { id: null, t: 0 }; e.preventDefault(); sSel = el.id; startEdit(el.id); return; }
+  lastTap = { id: hd ? null : el.id, t: now };
+  if (sSel !== el.id) { sSel = el.id; selId = el.id; }
+  const scale = C.gradeFor(job, playerOr());
+  if (hd && hd.dataset.h === 'c') {
+    sDrag = { mode: 'size', el, d0: Math.max(1, Math.hypot(pt.x - el.x, pt.y - el.y)), h0: el.height, w0: el.maxWidth, o0: (el.outlines || []).map(o => o.width) };
+  } else if (hd) {
+    sDrag = { mode: 'width', el, scale };
+  } else sDrag = { mode: 'move', el, ox: pt.x - el.x, oy: pt.y - el.y };
+  sDrag.moved = false;
+  sPrevEl.setPointerCapture(e.pointerId);
+  e.preventDefault();
+  renderPreview();
+});
+sPrevEl.addEventListener('pointermove', e => {
+  if (!sDrag) return;
+  const pt = prevPt(e), el = sDrag.el, t = job.template;
+  if (sDrag.mode === 'move') {
+    el.x = r1(Math.min(t.widthMm, Math.max(0, pt.x - sDrag.ox))); el.y = r1(Math.min(t.heightMm, Math.max(0, pt.y - sDrag.oy)));
+  } else if (sDrag.mode === 'size') {
+    const k = Math.min(20, Math.max(0.05, Math.hypot(pt.x - el.x, pt.y - el.y) / sDrag.d0));
+    el.height = r1(Math.max(3, sDrag.h0 * k)); el.maxWidth = r1(Math.max(3, sDrag.w0 * k));
+    (el.outlines || []).forEach((o, i) => { if (sDrag.o0[i] != null) o.width = r1(sDrag.o0[i] * k * 10) / 10; });
+  } else {
+    el.maxWidth = r1(Math.max(el.height, 2 * Math.abs(pt.x - el.x) / (sDrag.scale || 1)));
+  }
+  sDrag.moved = true;
+  renderPreview();
+});
+const endPrevDrag = () => { if (!sDrag) return; const moved = sDrag.moved; sDrag = null; if (moved) changed({ form: true }); else renderPreview(); };
+sPrevEl.addEventListener('pointerup', endPrevDrag);
+sPrevEl.addEventListener('pointercancel', endPrevDrag);
+sPrevEl.addEventListener('dblclick', e => { const g = e.target.closest('.sel-el'); if (g) { e.preventDefault(); startEdit(g.dataset.id); } });
+sPrevEl.addEventListener('keydown', e => {
+  const el = job.elements.find(x => x.id === sSel); if (!el) return;
+  if (e.key === 'Enter') { e.preventDefault(); startEdit(el.id); return; }
+  const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (k) { el.x = r1(el.x + k[0] * (e.shiftKey ? 10 : 2)); el.y = r1(el.y + k[1] * (e.shiftKey ? 10 : 2)); e.preventDefault(); changed({ stage: true }); return; }
+  if (e.key === '+' || e.key === '=' || e.key === '-') { const f = e.key === '-' ? 1 / 1.05 : 1.05; el.height = r1(el.height * f); el.maxWidth = r1(el.maxWidth * f); e.preventDefault(); changed({ stage: true }); }
+});
+window.addEventListener('resize', () => scheduleSimple());
+
+
+// Edit the text of the tapped spot in place: it changes this player's name, number or other column.
+function startEdit(id) {
+  const el = job.elements.find(x => x.id === id); if (!el) return;
+  closeEdit(true);
+  if (!job.players.length) { job.players.push({ name: 'Your Name', number: '8', size: 'L', qty: 1, extra: {} }); cur = 0; }
+  const p = job.players[cur];
+  const lay = layFor(p).find(x => x.el.id === id);
+  const wrap = $('sPrev').parentElement;
+  const m = sPrevEl.getScreenCTM(), wb = wrap.getBoundingClientRect();
+  const bb = (lay && lay.lay.bbox) || { x: el.x - 20, y: el.y - 10, w: 40, h: 20 };
+  const a = sPrevEl.createSVGPoint(); a.x = bb.x; a.y = bb.y; const pa = a.matrixTransform(m);
+  const b = sPrevEl.createSVGPoint(); b.x = bb.x + bb.w; b.y = bb.y + bb.h; const pb = b.matrixTransform(m);
+  const box = document.createElement('div'); box.className = 'inedit'; box.id = 'inEdit';
+  const w = Math.max(200, Math.min(wb.width - 8, pb.x - pa.x + 40));
+  const left = Math.min(wb.width - w - 4, Math.max(4, (pa.x + pb.x) / 2 - wb.left - w / 2));
+  const topPx = Math.max(4, (pa.y + pb.y) / 2 - wb.top - 26);
+  box.style.cssText = 'left:' + left + 'px;top:' + topPx + 'px;width:' + w + 'px';
+  const isNum = el.field === 'number';
+  box.innerHTML = '<label class="sr" for="inEditBox">' + C.escXml(isNum ? 'Number' : fieldLabel(el.field)) + '</label><input id="inEditBox" type="text" autocomplete="off" ' + (isNum ? 'inputmode="numeric" maxlength="4"' : 'autocapitalize="words"') + '><button type="button" id="inEditOk">Done</button>';
+  wrap.appendChild(box);
+  const inp = $('inEditBox');
+  inp.value = C.fieldValue ? C.fieldValue(p, el.field) : (el.field === 'name' ? p.name : el.field === 'number' ? p.number : (p.extra || {})[el.field] || '');
+  const before = snapshot();
+  const apply = () => {
+    const v = inp.value.trim();
+    if (el.field === 'name') p.name = v; else if (el.field === 'number') p.number = v; else if (el.field === 'size') p.size = v.toUpperCase(); else { p.extra = p.extra || {}; p.extra[el.field] = v; }
+    renderPreview(); $('sWho').textContent = 'Player ' + (cur + 1) + ' of ' + job.players.length + ': ' + [p.name, p.number ? '#' + p.number : ''].filter(Boolean).join(' ');
+  };
+  inp.addEventListener('input', apply);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); closeEdit(); } if (e.key === 'Escape') { e.preventDefault(); job = JSON.parse(before); closeEdit(); } });
+  $('inEditOk').addEventListener('pointerdown', e => { e.preventDefault(); closeEdit(); });
+  inp.addEventListener('blur', () => setTimeout(() => closeEdit(), 120));
+  inp.focus(); inp.select();
+}
+function closeEdit(silent) {
+  const box = $('inEdit'); if (!box) return;
+  box.remove();
+  if (!silent) { changed({ form: true }); sPrevEl.focus({ preventScroll: true }); }
+}
+
+function plainProblems() {
+  const out = [];
+  const who = (p, i) => 'Player ' + (i + 1) + (p.name ? ' (' + p.name + ')' : '');
+  const byNum = {};
+  job.players.forEach((p, i) => { if (p.number) (byNum[p.number] = byNum[p.number] || []).push(p.name || 'player ' + (i + 1)); });
+  const words = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+  for (const [n, names] of Object.entries(byNum)) if (names.length > 1) out.push((words[names.length] || names.length) + ' players have number ' + n + ': ' + names.join(', ') + '.');
+  const hasName = job.elements.some(e => e.field === 'name' && e.visible !== false);
+  const hasNum = job.elements.some(e => e.field === 'number' && e.visible !== false);
+  job.players.forEach((p, i) => {
+    if (!p.name && hasName) out.push(who(p, i) + ' has no name.');
+    if (!p.number && hasNum) out.push(who(p, i) + ' has no number.');
+    layFor(p).forEach(({ el, lay }) => {
+      if (lay.missing.length) out.push(who(p, i) + ': this font cannot print ' + lay.missing.join(' ') + '. Change the font in Advanced options or type it differently.');
+      const pct = Math.round(lay.squeeze * lay.shrink * 100);
+      if (pct < 70) out.push(who(p, i) + ': the ' + (el.field === 'number' ? 'number' : 'name') + ' is long, so it is made smaller to fit. Check it in the preview.');
+    });
+  });
+  return out;
+}
+function renderSimple() {
+  const t = job.template;
+  const info = $('sTplInfo');
+  if (!t) info.textContent = 'No design yet.';
+  else {
+    const isSample = /^sample-jersey/.test(t.name || '');
+    let msg = '✓ Using ' + (isSample ? 'the sample jersey' : (t.name || 'your design')) + '.';
+    if (t.kind === 'raster') msg += ' This is a picture, good for a quick look. For a sharp print, upload the SVG file.';
+    else if (!(job.found || []).length && !isSample) msg += ' The name and number are placed in the middle. You can move them in Advanced options.';
+    else if (!isSample) msg += ' Found where the name and number go.';
+    info.textContent = msg; info.className = 'okmsg';
+  }
+  const ta = $('sList');
+  if (document.activeElement !== ta && listT === null && rosterKey(listToPlayers(ta.value)) !== rosterKey(job.players)) ta.value = playersToList(job.players);
+  $('sSampleNote').hidden = !(sampleKey && rosterKey(job.players) === sampleKey);
+  const n = job.players.length;
+  $('sCount').textContent = n ? n + (n === 1 ? ' player' : ' players') + ', so the PDF will have ' + n + (n === 1 ? ' page.' : ' pages.') : 'No players yet. Write them in the box above.';
+  const probs = plainProblems();
+  const shown = probs.slice(0, 8);
+  $('sProblems').innerHTML = probs.length ? '<div class="problems"><b>Please check:</b><ul>' + shown.map(x => '<li>' + C.escXml(x) + '</li>').join('') + (probs.length > shown.length ? '<li>And ' + (probs.length - shown.length) + ' more.</li>' : '') + '</ul></div>' : '';
+  renderPreview();
+  const p = job.players[cur];
+  $('sWho').textContent = n ? 'Player ' + (cur + 1) + ' of ' + n + (p ? ': ' + [p.name, p.number ? '#' + p.number : ''].filter(Boolean).join(' ') : '') : 'Example';
+  $('sBack').disabled = $('sNext').disabled = n < 2;
+  document.querySelectorAll('.dl').forEach(b => b.disabled = busy || !t || !n);
+}
+
 // ---------- render all ----------
 function renderAll(opts) {
   opts = opts || {};
   if (opts.noRender) return;
-  renderStage();
+  renderStage(); scheduleSimple();
   if (opts.stage) { if (opts.chips) renderChips(); scheduleSlow(); return; }
   renderPicker(); renderDesign(); renderChips();
   if (opts.form || !$('elForm').querySelector('[data-k]')) renderForm();
   renderRoster(); renderGrid();
 }
-let slowT;
+let slowT, simpleT;
+function scheduleSimple() { clearTimeout(simpleT); simpleT = setTimeout(renderSimple, 60); }
 function scheduleSlow() { clearTimeout(slowT); slowT = setTimeout(() => { renderRoster(); renderGrid(); }, 250); }
 
 function normalise(j) {
@@ -722,6 +1028,7 @@ function normalise(j) {
 
 async function start(data) {
   await loadFonts();
+  try { sampleKey = rosterKey(C.parseRosterText(await (await fetch('samples/sample-roster.csv')).text()).players); } catch (e) { }
   let saved = data && data.job;
   if (!saved) { try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { saved = null; } }
   job = normalise(saved);
